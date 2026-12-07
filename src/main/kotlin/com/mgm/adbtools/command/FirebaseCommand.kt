@@ -46,24 +46,21 @@ object FirebaseCommand {
             }
         }
         writeProperty(device, DEBUG_PROPERTY, app ?: NO_DEBUG_APP)
-        if (app != null) {
-            writeProperty(device, "log.tag.FA", "VERBOSE")
-            writeProperty(device, "log.tag.FA-SVC", "VERBOSE")
-        }
         return getDebugApp(device).also {
             check(it == app) { "The device did not apply the requested DebugView setting." }
         }
     }
 
-    private fun readProperty(device: IDevice, property: String): String =
-        shell(device, "getprop $property").trim()
+    internal fun readProperty(device: IDevice, property: String): String =
+        shell(device, "getprop $property")
 
-    private fun writeProperty(device: IDevice, property: String, value: String) {
-        val output = shell(device, "setprop $property '$value'")
+    internal fun writeProperty(device: IDevice, property: String, value: String) {
+        val quotedValue = "'" + value.replace("'", "'\"'\"'") + "'"
+        val output = shell(device, "setprop $property $quotedValue")
         check(output.isBlank()) { output }
     }
 
-    private fun shell(device: IDevice, command: String): String {
+    internal fun shell(device: IDevice, command: String): String {
         val receiver = ShellOutputReceiver()
         device.executeShellCommandWithTimeout(command, receiver)
         return receiver.toString()

@@ -24,6 +24,7 @@ import com.mgm.adbtools.avsb.DMSCommand
 import com.mgm.adbtools.avsb.KeyEventCommand
 import com.mgm.adbtools.command.DontKeepActivitiesState
 import com.mgm.adbtools.command.EnableDarkModeState
+import com.mgm.adbtools.command.FirebaseAnalyticsLogs
 import com.mgm.adbtools.command.FirebaseCommand
 import com.mgm.adbtools.command.GetApplicationPermission
 import com.mgm.adbtools.command.KeepScreenAwakeState
@@ -53,6 +54,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
     private lateinit var permissionPanel: JPanel
     private lateinit var networkPanel: JPanel
     private lateinit var developerPanel: JPanel
+    private lateinit var firebasePanel: JPanel
     private lateinit var avsbPanel: JPanel
     private lateinit var devicesListComboBox: JComboBox<String>
     private lateinit var currentActivityButton: JButton
@@ -97,9 +99,11 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
     private lateinit var openAppSettingsButton: JButton
     private lateinit var firebaseButton: JButton
     private lateinit var firebaseTextField: JTextField
+    private lateinit var firebaseLogsButton: JButton
     private var selectedIDevice: IDevice? = null
     private var firebaseBusy = false
     private var firebaseDebugApp: String? = null
+    private var firebaseLogsRestore = false
     private lateinit var dmsComboBox: JComboBox<String>
     private lateinit var avsbOpenStatus: JButton
     private lateinit var avsbOpenSettings: JButton
@@ -471,7 +475,18 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                         showFirebaseAppPicker(device, foregroundApp)
                     }) { FirebaseCommand.getForegroundApp(device) }
                 } else {
-                    runFirebaseTask(device) { FirebaseCommand.setDebugApp(device, null, currentApp) }
+                    runFirebaseTask(device, onSuccess = ::setFirebaseData) {
+                        FirebaseCommand.setDebugApp(device, null, currentApp)
+                    }
+                }
+            }
+        }
+
+        firebaseLogsButton.addActionListener {
+            executeAction { device ->
+                val restoreRequested = firebaseLogsRestore
+                runFirebaseTask(device, onSuccess = { refreshFirebase() }) {
+                    FirebaseAnalyticsLogs.toggle(device, restoreRequested)
                 }
             }
         }
@@ -646,8 +661,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                 ADBToolsAction.OPEN_ACCOUNTS -> openAccountsButton.isVisible = visibility
 
                 ADBToolsAction.FIREBASE -> {
-                    firebaseButton.isVisible = visibility
-                    firebaseTextField.isVisible = visibility
+                    firebasePanel.isVisible = visibility
                     refreshFirebase()
                 }
             }
@@ -807,23 +821,27 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
     private fun refreshFirebase() {
         if (firebaseBusy) return
         val device = selectedIDevice?.takeIf { it.isOnline }
-        if (device == null || !firebaseButton.isVisible) {
+        if (device == null || !firebasePanel.isVisible) {
             firebaseButton.isEnabled = false
+            firebaseLogsButton.isEnabled = false
             firebaseTextField.text = ""
             return
         }
-        runFirebaseTask(device, showError = false) { FirebaseCommand.getDebugApp(device) }
+        runFirebaseTask(device, showError = false, onSuccess = ::setFirebaseData) {
+            FirebaseCommand.getDebugApp(device)
+        }
     }
 
-    private fun runFirebaseTask(
+    private fun <T> runFirebaseTask(
         device: IDevice,
         showError: Boolean = true,
-        onSuccess: (String?) -> Unit = ::setFirebaseData,
-        task: () -> String?
+        onSuccess: (T) -> Unit,
+        task: () -> T
     ) {
         if (firebaseBusy) return
         firebaseBusy = true
         firebaseButton.isEnabled = false
+        firebaseLogsButton.isEnabled = false
         firebaseTextField.text = "Reading device..."
         val application = ApplicationManager.getApplication()
         application.executeOnPooledThread {
@@ -835,6 +853,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                     refreshFirebase()
                     return@Runnable
                 }
+                updateFirebaseLogsButton(device)
                 result.onSuccess(onSuccess).onFailure { error ->
                     firebaseTextField.text = "Status unavailable"
                     if (showError) {
@@ -844,6 +863,16 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                 }
             })
         }
+    }
+
+    private fun updateFirebaseLogsButton(device: IDevice) {
+        firebaseLogsRestore = FirebaseAnalyticsLogs.hasSavedLevels(device)
+        firebaseLogsButton.text = if (firebaseLogsRestore) {
+            "Disable Analytics Logs"
+        } else {
+            "Enable Analytics Logs"
+        }
+        firebaseLogsButton.isEnabled = true
     }
 
     private fun setFirebaseData(app: String?) {
