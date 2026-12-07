@@ -455,7 +455,7 @@
               </grid>
             </constraints>
             <properties>
-              <text value="Firebase"/>
+              <text value="Firebase DebugView"/>
             </properties>
           </component>
           <component id="98ed2" class="javax.swing.JTextField" binding="firebaseTextField">
@@ -464,7 +464,7 @@
                 <preferred-size width="150" height="-1"/>
               </grid>
             </constraints>
-            <properties/>
+            <properties><editable value="false"/></properties>
           </component>
           <component id="ee75a" class="javax.swing.JButton" binding="refresh3">
             <constraints>

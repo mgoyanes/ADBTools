@@ -2,6 +2,7 @@ package com.mgm.adbtools
 
 import ProcessCommand
 import com.android.ddmlib.IDevice
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
@@ -42,6 +43,7 @@ import javax.swing.JComboBox
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTextField
+import javax.swing.SwingUtilities
 import javax.swing.text.AbstractDocument
 import javax.swing.text.AttributeSet
 import javax.swing.text.DocumentFilter
@@ -96,6 +98,8 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
     private lateinit var firebaseButton: JButton
     private lateinit var firebaseTextField: JTextField
     private var selectedIDevice: IDevice? = null
+    private var firebaseBusy = false
+    private var firebaseDebugApp: String? = null
     private lateinit var dmsComboBox: JComboBox<String>
     private lateinit var avsbOpenStatus: JButton
     private lateinit var avsbOpenSettings: JButton
@@ -305,9 +309,12 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
             updateDevicesList()
         }
 
-        devicesListComboBox.addItemListener {
-            selectedIDevice = devices[devicesListComboBox.selectedIndex]
-
+        devicesListComboBox.addActionListener {
+            val device = devices.getOrNull(devicesListComboBox.selectedIndex)
+            if (device != selectedIDevice) {
+                selectedIDevice = device
+                refreshFirebase()
+            }
         }
 
         activitiesBackStackButton.addActionListener {
@@ -457,9 +464,13 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
 
         firebaseButton.addActionListener {
             executeAction { device ->
-                val firebaseDebugApp = device.getFirebaseDebugApp()
-                adbController.setFirebaseDebugApp(device, firebaseDebugApp)
-                setFirebaseData(firebaseDebugApp)
+                val currentApp = firebaseDebugApp
+                val target = if (currentApp == null) {
+                    adbController.getProjectApplicationId(device) ?: return@executeAction
+                } else {
+                    null
+                }
+                runFirebaseTask(device) { FirebaseCommand.setDebugApp(device, target, currentApp) }
             }
         }
 
@@ -635,6 +646,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                 ADBToolsAction.FIREBASE -> {
                     firebaseButton.isVisible = visibility
                     firebaseTextField.isVisible = visibility
+                    refreshFirebase()
                 }
             }
             rootPanel.invalidate()
@@ -643,14 +655,22 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
 
     private fun updateDevicesList() {
         adbController.connectedDevices { devices ->
-            this.devices = devices
-            selectedIDevice = this.devices.getOrElse(devices.indexOf(selectedIDevice)) { this.devices.getOrNull(ZERO) }
-
-            devicesListComboBox.model = DefaultComboBoxModel(
-                devices.map { device ->
-                    device.name
-                }.toTypedArray()
-            )
+            val update = Runnable {
+                if (!project.isDisposed) {
+                    this.devices = devices
+                    val selection = devices.indexOf(selectedIDevice).coerceAtLeast(0)
+                    selectedIDevice = devices.getOrNull(selection)
+                    val names = devices.groupingBy { it.name }.eachCount()
+                    val labels = devices.map { device ->
+                        if (names[device.name] == 1) device.name else "${device.name} (${device.serialNumber})"
+                    }
+                    devicesListComboBox.model = DefaultComboBoxModel(labels.toTypedArray()).apply {
+                        selectedItem = labels.getOrNull(selection)
+                    }
+                    refreshFirebase()
+                }
+            }
+            if (SwingUtilities.isEventDispatchThread()) update.run() else SwingUtilities.invokeLater(update)
         }
     }
 
@@ -725,9 +745,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
 
         dmsComboBox.selectedItem = DMSCommand.getDMSIndex(selectedIDevice?.getDMS())
 
-        selectedIDevice?.let { device ->
-            setFirebaseData(device.getFirebaseDebugApp())
-        }
+        refreshFirebase()
     }
 
     private fun setListeners() {
@@ -752,12 +770,45 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
         dmsComboBox.addActionListener(dmsActionListener)
     }
 
-    private fun setFirebaseData(currentFirebaseDebugApp: String) {
-        firebaseTextField.text = currentFirebaseDebugApp
-        firebaseButton.text = when (currentFirebaseDebugApp) {
-            FirebaseCommand.NO_DEBUG_APP -> "Enable Firebase Debug"
-            EMPTY -> "Firebase"
-            else -> "Disable Firebase Debug"
+    private fun refreshFirebase() {
+        if (firebaseBusy) return
+        val device = selectedIDevice?.takeIf { it.isOnline }
+        if (device == null || !firebaseButton.isVisible) {
+            firebaseButton.isEnabled = false
+            firebaseTextField.text = ""
+            return
+        }
+        runFirebaseTask(device, showError = false) { FirebaseCommand.getDebugApp(device) }
+    }
+
+    private fun runFirebaseTask(device: IDevice, showError: Boolean = true, task: () -> String?) {
+        if (firebaseBusy) return
+        firebaseBusy = true
+        firebaseButton.isEnabled = false
+        firebaseTextField.text = "Reading device..."
+        val application = ApplicationManager.getApplication()
+        application.executeOnPooledThread {
+            val result = runCatching(task)
+            application.invokeLater(Runnable {
+                if (project.isDisposed) return@Runnable
+                firebaseBusy = false
+                if (selectedIDevice != device || !device.isOnline) {
+                    refreshFirebase()
+                    return@Runnable
+                }
+                result.onSuccess { app ->
+                    firebaseDebugApp = app
+                    firebaseTextField.text = app ?: "Off"
+                    firebaseButton.text = if (app == null) "Enable DebugView" else "Disable DebugView"
+                    firebaseButton.isEnabled = true
+                }.onFailure { error ->
+                    firebaseTextField.text = "Status unavailable"
+                    if (showError) {
+                        Messages.showErrorDialog(project, error.message ?: "ADB command failed.", "Firebase DebugView")
+                        refreshFirebase()
+                    }
+                }
+            })
         }
     }
 

@@ -176,13 +176,6 @@ fun IDevice.getAirplaneModeState(): AirplaneModeState {
     return AirplaneModeState.getState(outputReceiver.toString())
 }
 
-fun IDevice.getFirebaseDebugApp(): String {
-    val outputReceiver = ShellOutputReceiver()
-    executeShellCommandWithTimeout("getprop debug.firebase.analytics.app", outputReceiver)
-
-    return outputReceiver.toString()
-}
-
 fun IDevice.getDMS(): String {
     val shellOutputReceiver = ShellOutputReceiver()
     executeShellCommandWithTimeout("settings get secure com_vodafone_vtv_dms", shellOutputReceiver)

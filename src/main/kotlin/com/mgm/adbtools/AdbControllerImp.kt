@@ -33,7 +33,6 @@ import com.mgm.adbtools.command.EnableDisableDontKeepActivitiesCommand
 import com.mgm.adbtools.command.EnableDisableKeepScreenAwakeCommand
 import com.mgm.adbtools.command.EnableDisableShowLayoutBoundsCommand
 import com.mgm.adbtools.command.EnableDisableShowTapsCommand
-import com.mgm.adbtools.command.FirebaseCommand
 import com.mgm.adbtools.command.ForceKillAppCommand
 import com.mgm.adbtools.command.GetActivityCommand
 import com.mgm.adbtools.command.GetApplicationBackStackCommand
@@ -95,7 +94,7 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
     }
 
     private fun getApplicationID(device: IDevice) =
-        GetApplicationIDCommand().execute(Any(), project, device).toString()
+        getProjectApplicationId(device).toString()
 
     private fun getPackageName(device: IDevice) = GetPackageNameCommand().execute(Any(), project, device).toString()
 
@@ -697,11 +696,8 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
         }
     }
 
-    override fun setFirebaseDebugApp(device: IDevice, firebaseDebugApp: String) {
-        execute {
-            FirebaseCommand().execute(getApplicationID(device), firebaseDebugApp, project, device)
-        }
-    }
+    override fun getProjectApplicationId(device: IDevice): String? =
+        GetApplicationIDCommand().execute(Any(), project, device)
 
     private fun launchActivityOrShowPicker(
         device: IDevice,
