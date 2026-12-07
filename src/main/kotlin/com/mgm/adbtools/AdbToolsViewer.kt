@@ -465,12 +465,14 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
         firebaseButton.addActionListener {
             executeAction { device ->
                 val currentApp = firebaseDebugApp
-                val target = if (currentApp == null) {
-                    adbController.getProjectApplicationId(device) ?: return@executeAction
+                if (currentApp == null) {
+                    runFirebaseTask(device, onSuccess = { foregroundApp ->
+                        setFirebaseData(currentApp)
+                        showFirebaseAppPicker(device, foregroundApp)
+                    }) { FirebaseCommand.getForegroundApp(device) }
                 } else {
-                    null
+                    runFirebaseTask(device) { FirebaseCommand.setDebugApp(device, null, currentApp) }
                 }
-                runFirebaseTask(device) { FirebaseCommand.setDebugApp(device, target, currentApp) }
             }
         }
 
@@ -770,6 +772,38 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
         dmsComboBox.addActionListener(dmsActionListener)
     }
 
+    private fun showFirebaseAppPicker(device: IDevice, foregroundApp: FirebaseCommand.ForegroundApp?) {
+        val title = "Enable Firebase DebugView"
+        val options = buildList {
+            if (foregroundApp != null) add("Use Foreground App")
+            add("Use Project App")
+            add("Cancel")
+        }
+        val message = foregroundApp?.let { "Foreground app on ${device.name}\n${it.packageName}" }
+            ?: "Could not identify the foreground app on ${device.name}. You can choose the project app."
+        val choice = Messages.showDialog(project, message, title, options.toTypedArray(), 0, Messages.getQuestionIcon())
+        val useForeground = options.getOrNull(choice) == "Use Foreground App"
+        val target = when (options.getOrNull(choice)) {
+            "Use Foreground App" -> foregroundApp?.packageName
+            "Use Project App" -> chooseFirebaseProjectApp(device, title)
+            else -> null
+        }
+        if (target == null || project.isDisposed || selectedIDevice != device || !device.isOnline) return
+        runFirebaseTask(device, onSuccess = ::setFirebaseData) {
+            val userId = foregroundApp?.userId.takeIf { useForeground }
+            FirebaseCommand.setDebugApp(device, target, expectedDebugApp = null, userId = userId)
+        }
+    }
+
+    private fun chooseFirebaseProjectApp(device: IDevice, title: String): String? {
+        val app = adbController.getProjectApplicationId(device)
+        if (app == null) return null
+        val choice = Messages.showYesNoDialog(
+            project, "Enable DebugView for $app on ${device.name}?", title, Messages.getQuestionIcon()
+        )
+        return app.takeIf { choice == Messages.YES }
+    }
+
     private fun refreshFirebase() {
         if (firebaseBusy) return
         val device = selectedIDevice?.takeIf { it.isOnline }
@@ -781,7 +815,12 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
         runFirebaseTask(device, showError = false) { FirebaseCommand.getDebugApp(device) }
     }
 
-    private fun runFirebaseTask(device: IDevice, showError: Boolean = true, task: () -> String?) {
+    private fun runFirebaseTask(
+        device: IDevice,
+        showError: Boolean = true,
+        onSuccess: (String?) -> Unit = ::setFirebaseData,
+        task: () -> String?
+    ) {
         if (firebaseBusy) return
         firebaseBusy = true
         firebaseButton.isEnabled = false
@@ -796,12 +835,7 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                     refreshFirebase()
                     return@Runnable
                 }
-                result.onSuccess { app ->
-                    firebaseDebugApp = app
-                    firebaseTextField.text = app ?: "Off"
-                    firebaseButton.text = if (app == null) "Enable DebugView" else "Disable DebugView"
-                    firebaseButton.isEnabled = true
-                }.onFailure { error ->
+                result.onSuccess(onSuccess).onFailure { error ->
                     firebaseTextField.text = "Status unavailable"
                     if (showError) {
                         Messages.showErrorDialog(project, error.message ?: "ADB command failed.", "Firebase DebugView")
@@ -810,6 +844,13 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
                 }
             })
         }
+    }
+
+    private fun setFirebaseData(app: String?) {
+        firebaseDebugApp = app
+        firebaseTextField.text = app ?: "Off"
+        firebaseButton.text = if (app == null) "Enable DebugView" else "Disable DebugView"
+        firebaseButton.isEnabled = true
     }
 
     private fun executeAction(action: (device: IDevice) -> Unit) {
