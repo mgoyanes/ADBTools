@@ -30,6 +30,7 @@ class GetFragmentsCommand : Command<String, List<FragmentData>> {
         private const val DELIMITER_SPACE = ": "
         private const val DELIMITER_SUPPORT_REQUEST_MANAGER_FRAGMENT = "SupportRequestManagerFragment"
         private const val DELIMITER_TASK = "TASK"
+        private val addedFragmentRow = Regex("""^\s*#\d+: """)
     }
 
     override fun execute(p: String, project: Project, device: IDevice): List<FragmentData> {
@@ -37,8 +38,8 @@ class GetFragmentsCommand : Command<String, List<FragmentData>> {
         device.executeShellCommandWithTimeout(GET_TOP_ACTIVITY_COMMAND, shellOutputReceiver)
 
         val output = shellOutputReceiver.toString()
-        val appPackage = getAppPackage(output)
-        val topActivity = getActivityName(output)
+        val appPackage = extractAppRegex.find(output)?.groupValues?.last() ?: return emptyList()
+        val topActivity = extractActivityRegex.find(output)?.groupValues?.last() ?: return emptyList()
 
         val fullActivityName: String = if (topActivity.startsWith(ACTIVITY_PREFIX_DELIMITER)) {
             "$appPackage${DASH}$topActivity"
@@ -46,21 +47,9 @@ class GetFragmentsCommand : Command<String, List<FragmentData>> {
             topActivity
         }
 
-        device.executeShellCommandWithTimeout("$DUMPSYS_ACTIVITY -p $appPackage $fullActivityName", shellOutputReceiver)
+        device.executeShellCommandWithTimeout("$DUMPSYS_ACTIVITY -p $appPackage '$fullActivityName'", shellOutputReceiver)
 
         return getCurrentFragmentsFromLog(shellOutputReceiver.toString())
-    }
-
-    private fun getAppPackage(bulkAppData: String) =
-        extractAppRegex.find(bulkAppData)?.groups?.lastOrNull()?.value ?: EMPTY
-
-    private fun getActivityName(bulkAppData: String): String {
-        return extractActivityRegex
-            .find(bulkAppData)
-            ?.groups
-            ?.lastOrNull()
-            ?.value
-            ?: EMPTY
     }
 
     fun getCurrentFragmentsFromLog(log: String): List<FragmentData> {
@@ -80,11 +69,17 @@ class GetFragmentsCommand : Command<String, List<FragmentData>> {
     }
 
 
-    private fun getAddedFragmentsDetails(bulkTaskDetails: String): String =
-        bulkTaskDetails
-            .substringAfterLast(DELIMITER_ADDED_FRAGMENTS, EMPTY)
-            .substringBefore(DELIMITER_BACK_STACK, EMPTY)
-            .substringBefore(DELIMITER_FRAGMENTS_CREATED_MENUS)
+    private fun getAddedFragmentsDetails(bulkTaskDetails: String): String {
+        val details = bulkTaskDetails.substringAfterLast(DELIMITER_ADDED_FRAGMENTS, EMPTY)
+        if (DELIMITER_BACK_STACK in details) {
+            return details.substringBefore(DELIMITER_BACK_STACK).substringBefore(DELIMITER_FRAGMENTS_CREATED_MENUS)
+        }
+
+        return details.lineSequence()
+            .dropWhile(String::isBlank)
+            .takeWhile { addedFragmentRow.containsMatchIn(it) }
+            .joinToString("\n")
+    }
 
     private fun getAddedFragments(bulkAddedFragmentsDetails: String): List<FragmentData> {
         var fragment: String
