@@ -318,10 +318,25 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
 
     override fun uninstallApp(device: IDevice) {
         execute {
-            val applicationID = getApplicationID(device)
-            UninstallAppCommand().execute(applicationID, project, device)
-            showSuccess("application $applicationID uninstalled")
+            val applicationID = getProjectApplicationId(device) ?: error("No Android application selected")
+            uninstallPackage(applicationID, device)
         }
+    }
+
+    private fun uninstallPackage(applicationID: String, device: IDevice) {
+        object : Task.Backgroundable(project, "Uninstalling $applicationID", false) {
+            override fun run(indicator: ProgressIndicator) {
+                UninstallAppCommand().execute(applicationID, device)
+            }
+
+            override fun onSuccess() {
+                showSuccess("application $applicationID uninstalled")
+            }
+
+            override fun onThrowable(error: Throwable) {
+                showError(error.localizedMessage ?: error.javaClass.simpleName)
+            }
+        }.queue()
     }
 
     override fun getApplicationPermissions(device: IDevice, block: (devices: List<ListItem>) -> Unit) {
@@ -571,11 +586,19 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
                 return
             }
 
-            execute {
-                showSuccess("Please wait while app is being installed")
-                val result = InstallApkCommand().execute(selectedFile.absolutePath, device)
-                showSuccess(result)
-            }
+            object : Task.Backgroundable(project, "Installing ${selectedFile.name}", false) {
+                override fun run(indicator: ProgressIndicator) {
+                    InstallApkCommand().execute(selectedFile.absolutePath, device)
+                }
+
+                override fun onSuccess() {
+                    showSuccess("App installed successfully")
+                }
+
+                override fun onThrowable(error: Throwable) {
+                    showError(error.localizedMessage ?: error.javaClass.simpleName)
+                }
+            }.queue()
         }
     }
 
