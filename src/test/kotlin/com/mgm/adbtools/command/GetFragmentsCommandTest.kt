@@ -41,6 +41,59 @@ class GetFragmentsCommandTest {
     }
 
     @Test
+    fun `finds the added fragment without a back stack section`() {
+        val output = """
+            TASK 10226:com.example.app id=1 userId=0
+              ACTIVITY com.example.app/.MainActivity 95c5f94 pid=7404
+                Local Activity 45aea1d State:
+                  Added Fragments:
+                    #0: MainFragment{6ceb532 #0 id=0x1020002}
+                  FragmentManager misc state:
+                    mHost=android.app.Activity
+        """.trimIndent()
+
+        assertEquals(listOf("MainFragment"), GetFragmentsCommand().getCurrentFragmentsFromLog(output).map { it.fragment })
+    }
+
+    @Test
+    fun `preserves the current fragment tree and filters helper fragments when a back stack is present`() {
+        val output = """
+            TASK com.example.app id=1
+              ACTIVITY com.example.app/.MainActivity
+                Active Fragments:
+                  ParentFragment{123}:
+                    Child FragmentManager:
+                      Added Fragments:
+                        0: ChildFragment{456}
+                      Back Stack Index: 0
+                      mParent=ParentFragment{123}
+                Added Fragments:
+                  0: ParentFragment{123}
+                  1: ReportFragment{789}
+                  2: SiblingFragment{abc}
+                Fragments Created Menus:
+                  0: MenuFragment{def}
+                Back Stack:
+                  0: BackStackEntry{ghi}
+        """.trimIndent()
+
+        val expected = listOf(
+            FragmentData("ParentFragment", "123", listOf(FragmentData("ChildFragment", "456"))),
+            FragmentData("SiblingFragment", "abc")
+        )
+        assertEquals(expected, GetFragmentsCommand().getCurrentFragmentsFromLog(output))
+    }
+
+    @Test
+    fun `current fragments still use the navigation host parser`() {
+        val output = File("src/test/kotlin/com/mgm/adbtools/command/adb.txt").readText()
+        val expected = DumpsysParser().parse(output).activitiesList.first().fragment
+
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected, GetFragmentsCommand().getCurrentFragmentsFromLog(output))
+    }
+
+    @Test
     fun `parse dumpsys output and verify pretty print format`() {
         val dumpsysOutput = File("src/test/kotlin/com/mgm/adbtools/command/dumpsys.txt").readText().trimIndent()
         val parser = DumpsysParser()

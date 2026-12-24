@@ -1,67 +1,96 @@
 package com.mgm.adbtools.command
 
 import com.android.ddmlib.IDevice
+import com.mgm.adbtools.ShellOutputReceiver
 import com.mgm.adbtools.areDontKeepActivitiesEnabled
 import com.mgm.adbtools.dumpUiHierarchy
-import com.mgm.adbtools.getScreenSize
+import com.mgm.adbtools.executeShellCommandWithTimeout
 import com.mgm.adbtools.pressBack
-import com.mgm.adbtools.scrollToBottomBlindCommand
-import com.mgm.adbtools.scrollUpCommand
-import com.mgm.adbtools.tapThenPressBack
 
 class EnableDisableDontKeepActivitiesCommand : NoInputCommand<String> {
 
     companion object {
         private const val SETTING_TITLE = "Don't keep activities"
-        private const val MAX_SCROLL_ATTEMPTS = 15
-        private const val SCREEN_LOAD_DELAY_MS = 600L
-
-        private val NODE_REGEX = Regex("<node[^>]*/>")
-        private val TEXT_ATTR_REGEX = Regex("text=\"([^\"]*)\"")
-        private val BOUNDS_ATTR_REGEX = Regex("bounds=\"\\[(\\d+),(\\d+)]\\[(\\d+),(\\d+)]\"")
+        private const val MAX_SCROLL_ATTEMPTS = 20
+        private val NODE_REGEX = Regex("""<node\b[^>]*>""")
+        private val TEXT_ATTR_REGEX = Regex("""text="([^"]*)"""")
+        private val BOUNDS_ATTR_REGEX = Regex("""bounds="\[(\d+),(\d+)]\[(\d+),(\d+)]"""")
     }
 
     override fun execute(device: IDevice): String {
-        OpenDeveloperOptionsCommand().execute(device)
-        Thread.sleep(SCREEN_LOAD_DELAY_MS)
+        val originalState = device.areDontKeepActivitiesEnabled()
+        val receiver = ShellOutputReceiver()
+        device.executeShellCommandWithTimeout(
+            "am start -W -a com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS " +
+                "--es :settings:fragment_args_key immediately_destroy_activities",
+            receiver
+        )
+        check(receiver.toString().contains("Status: ok")) { "Could not open Developer options" }
 
-        val target = locateSetting(device) ?: run {
+        val initialPage = device.dumpUiHierarchy()
+        check("""package="com.android.settings"""" in initialPage) {
+            "Developer options are not visible. Unlock the device and try again."
+        }
+        val state = try {
+            val target = locateSetting(device, initialPage)
+                ?: error("Could not find \"$SETTING_TITLE\" in Developer options")
+            toggleSetting(device, target, originalState)
+        } finally {
             device.pressBack()
-            throw Exception("Could not find \"$SETTING_TITLE\" in Developer options")
         }
 
-        device.tapThenPressBack(target.first, target.second)
-
-        return when (device.areDontKeepActivitiesEnabled()) {
+        return when (state) {
             DontKeepActivitiesState.ENABLED -> "Enabled \"$SETTING_TITLE\""
             DontKeepActivitiesState.DISABLED -> "Disabled \"$SETTING_TITLE\""
         }
     }
 
-    // Scanning down from the top takes ~7-8 scroll-and-dump cycles to reach "Don't keep
-    // activities" (Apps section); jumping to the bottom with cheap blind flings first and
-    // scanning upward only takes ~2, since the trailing content past it is much shorter.
-    private fun locateSetting(device: IDevice): Pair<Int, Int>? {
-        val (width, height) = device.getScreenSize()
-        val descendToBottom = device.scrollToBottomBlindCommand(width, height)
-        val scrollUp = device.scrollUpCommand(width, height)
+    private fun toggleSetting(device: IDevice, target: Bounds, original: DontKeepActivitiesState): DontKeepActivitiesState {
+        device.executeShellCommandWithTimeout("input tap ${target.centerX} ${target.centerY}", ShellOutputReceiver())
+        repeat(10) {
+            val state = device.areDontKeepActivitiesEnabled()
+            if (state != original) return state
+            Thread.sleep(200)
+        }
+        error("\"$SETTING_TITLE\" did not change on the device")
+    }
 
-        repeat(MAX_SCROLL_ATTEMPTS) { attempt ->
-            val precedingCommand = if (attempt == 0) descendToBottom else scrollUp
-            findNodeCenter(device.dumpUiHierarchy(precedingCommand))?.let { return it }
+    private fun locateSetting(device: IDevice, initialPage: String): Bounds? {
+        var page = initialPage
+        var forward = true
+        repeat(MAX_SCROLL_ATTEMPTS) {
+            val nodes = NODE_REGEX.findAll(page).map { it.value }.toList()
+            nodes.firstOrNull { node ->
+                val title = TEXT_ATTR_REGEX.find(node)?.groupValues?.get(1)
+                    ?.replace('’', '\'')?.replace("&apos;", "'")
+                title.equals(SETTING_TITLE, ignoreCase = true)
+            }?.let(::boundsOf)?.let { return it }
+
+            val viewport = nodes.firstOrNull { """scrollable="true"""" in it }?.let(::boundsOf) ?: return null
+            val nextPage = device.dumpUiHierarchy(viewport.swipe(forward))
+            if (nextPage == page) {
+                if (!forward) return null
+                forward = false
+            }
+            page = nextPage
         }
         return null
     }
 
-    private fun findNodeCenter(xml: String): Pair<Int, Int>? {
-        val node = NODE_REGEX.findAll(xml)
-            .map { it.value }
-            .firstOrNull { node ->
-                val text = TEXT_ATTR_REGEX.find(node)?.groupValues?.get(1)?.replace('’', '\'')
-                text.equals(SETTING_TITLE, ignoreCase = true)
-            } ?: return null
-
+    private fun boundsOf(node: String): Bounds? {
         val (left, top, right, bottom) = BOUNDS_ATTR_REGEX.find(node)?.destructured ?: return null
-        return (left.toInt() + right.toInt()) / 2 to (top.toInt() + bottom.toInt()) / 2
+        return Bounds(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+    }
+
+    private data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val centerX get() = (left + right) / 2
+        val centerY get() = (top + bottom) / 2
+
+        fun swipe(forward: Boolean): String {
+            val inset = (bottom - top) / 10
+            val start = if (forward) bottom - inset else top + inset
+            val end = if (forward) top + inset else bottom - inset
+            return "input swipe $centerX $start $centerX $end 560"
+        }
     }
 }

@@ -15,7 +15,9 @@ const val NO_TIME_TO_OUTPUT_RESPONSE = 0L
 const val MIN_TIME_TO_OUTPUT_RESPONSE = 2L
 const val ACTIVITY_PREFIX_DELIMITER = DOT.toString()
 const val DUMPSYS_ACTIVITY = "dumpsys activity"
-const val GET_TOP_ACTIVITY_COMMAND = "$DUMPSYS_ACTIVITY | grep -E \"mResumedActivity|topResumedActivity\""
-val extractAppRegex = Regex("(A=|I=|u0\\s)([a-zA-Z.]+)")
-val extractActivityRegex = Regex("(u0\\s[a-zA-Z.]+/)([a-zA-Z.]+)")
+const val RESUMED_ACTIVITY_LABEL = "topResumedActivity|mResumedActivity|ResumedActivity"
+const val RESUMED_ACTIVITY_FILTER = "^[[:space:]]*($RESUMED_ACTIVITY_LABEL)[[:space:]]*[:=]"
+const val GET_TOP_ACTIVITY_COMMAND = "$DUMPSYS_ACTIVITY | grep -E '$RESUMED_ACTIVITY_FILTER'"
+val extractAppRegex = Regex("""(A=|I=|u\d+\s+)([\w.]+)""")
+val extractActivityRegex = Regex("""(u\d+\s+[\w.]+/)([\w.$]+)""")
 const val AVSB_PACKAGE = "com.vodafone.vtv.avsb"

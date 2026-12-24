@@ -1,7 +1,6 @@
 package com.mgm.adbtools.command
 
 import com.mgm.adbtools.ACTIVITY_PREFIX_DELIMITER
-import com.mgm.adbtools.EMPTY
 
 data class ActivityHistEntry(
     val appPackage: String,
@@ -24,74 +23,72 @@ data class ActivityHistEntry(
  * consistently takes well under 100ms even unfiltered.
  */
 object ActivitiesSnapshot {
-    private const val TASK_PREFIX = "* Task{"
-    private const val HIST_PREFIX = "* Hist  #"
     private const val PROCESS_MARKER = "app=ProcessRecord"
-    private val extractAppRegex = Regex("(A=|I=|u0\\s)([a-zA-Z0-9._]+)")
-    private val extractActivityRegex = Regex("(u0\\s[a-zA-Z0-9._]+/)([a-zA-Z0-9._]+)")
-    private val taskVisibleRegex = Regex("visible=(true|false)")
-    private val histPositionRegex = Regex("Hist\\s+#(\\d+)")
+    private val taskHeader = Regex("""^\* Task(?:Record)?\{""")
+    private val taskVisibility = Regex("""\svisible=(true|false)\b""")
+    private val historyRow = Regex(
+        """^\* Hist\s+#(\d+):\s+ActivityRecord\{([^\s}]+)\s+u\d+\s+([\w.]+)/([\w.$]+)"""
+    )
+    private val resumedActivity = Regex(
+        """^(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]\s*ActivityRecord\{([^\s}]+)"""
+    )
 
     fun parse(dumpsysActivitiesOutput: String): List<ActivityHistEntry> {
-        val entries = mutableListOf<ActivityHistEntry>()
-        var taskVisible = false
+        val entries = mutableListOf<PendingEntry>()
+        val resumedIds = mutableSetOf<String>()
+        var taskVisible: Boolean? = null
         var isTopOfTask = false
-
         var pending: PendingEntry? = null
 
         fun flushPending() {
-            pending?.let { entries += it.toEntry() }
+            pending?.let(entries::add)
             pending = null
         }
 
-        dumpsysActivitiesOutput.lines().forEach { rawLine ->
+        dumpsysActivitiesOutput.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
 
             when {
-                line.startsWith(TASK_PREFIX) -> {
+                taskHeader.containsMatchIn(line) -> {
                     flushPending()
-                    taskVisible = taskVisibleRegex.find(line)?.groupValues?.get(1) == "true"
+                    taskVisible = taskVisibility.find(line)?.groupValues?.get(1)?.toBoolean()
                     isTopOfTask = true
                 }
-                line.startsWith(HIST_PREFIX) -> {
+                line.startsWith("* Hist") -> {
                     flushPending()
-                    val appPackage = extractAppRegex.find(line)?.groups?.lastOrNull()?.value ?: EMPTY
-                    val activity = extractActivityRegex.find(line)?.groups?.lastOrNull()?.value
-                        ?.let { activityName ->
-                            if (activityName.startsWith(ACTIVITY_PREFIX_DELIMITER)) "$appPackage$activityName" else activityName
+                    historyRow.find(line)?.destructured?.let { (position, id, appPackage, activityName) ->
+                        val activity = if (activityName.startsWith(ACTIVITY_PREFIX_DELIMITER)) {
+                            "$appPackage$activityName"
+                        } else {
+                            activityName
                         }
-                        ?: EMPTY
-                    val position = histPositionRegex.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-
-                    if (appPackage.isNotBlank()) {
-                        pending = PendingEntry(
-                            appPackage = appPackage,
-                            activity = activity,
-                            histPosition = position,
-                            isCurrent = taskVisible && isTopOfTask,
-                            rawLine = line
-                        )
+                        pending = PendingEntry(appPackage, activity, position.toInt(), id, taskVisible, isTopOfTask, line)
                     }
                     isTopOfTask = false
                 }
-                line.contains(PROCESS_MARKER) -> {
-                    pending?.hasLiveProcess = true
-                }
+                line.contains(PROCESS_MARKER) -> pending?.hasLiveProcess = true
+                else -> resumedActivity.find(line)?.groupValues?.get(1)?.let(resumedIds::add)
             }
         }
         flushPending()
 
-        return entries
+        return entries.map { it.toEntry(resumedIds) }
     }
 
     private class PendingEntry(
         val appPackage: String,
         val activity: String,
         val histPosition: Int,
-        val isCurrent: Boolean,
+        val id: String,
+        val taskVisible: Boolean?,
+        val isTopOfTask: Boolean,
         val rawLine: String,
         var hasLiveProcess: Boolean = false
     ) {
-        fun toEntry() = ActivityHistEntry(appPackage, activity, histPosition, isCurrent, hasLiveProcess, rawLine)
+        fun toEntry(resumedIds: Set<String>): ActivityHistEntry {
+            // TaskRecord headers on older Android versions omit visibility.
+            val isCurrent = taskVisible?.let { it && isTopOfTask } ?: (id in resumedIds)
+            return ActivityHistEntry(appPackage, activity, histPosition, isCurrent, hasLiveProcess, rawLine)
+        }
     }
 }
