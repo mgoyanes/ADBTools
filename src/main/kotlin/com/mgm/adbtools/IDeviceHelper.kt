@@ -30,7 +30,12 @@ fun IDevice.startActivity(activity: String) {
 }
 
 fun IDevice.clearAppData(applicationID: String?) {
-    executeShellCommandWithTimeout("pm clear $applicationID", ShellOutputReceiver())
+    val receiver = ShellOutputReceiver()
+    executeShellCommandWithTimeout("pm clear $applicationID", receiver)
+    val result = receiver.toString().trim()
+    check(result == "Success") {
+        "Unable to clear data for $applicationID: ${result.ifEmpty { "Android returned no result" }}"
+    }
 }
 
 fun IDevice.getDefaultActivityForApplication(packageName: String?): List<String> {
