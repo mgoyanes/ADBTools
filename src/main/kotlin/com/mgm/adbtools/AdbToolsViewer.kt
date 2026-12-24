@@ -528,26 +528,26 @@ class AdbToolsViewer(private val project: Project) : SimpleToolWindowPanel(true)
         }
 
         avsbReboot.addActionListener {
-            executeAction { _ ->
-                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.REBOOT)
+            executeAction { device ->
+                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.REBOOT, device)
             }
         }
 
         avsbUninstall.addActionListener {
-            executeAction { _ ->
-                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.UNINSTALL)
+            executeAction { device ->
+                (adbController as AVSBAdbController).uninstallAVSBApp(device)
             }
         }
 
         avsbForceKill.addActionListener {
-            executeAction { _ ->
-                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.FORCE_KILL)
+            executeAction { device ->
+                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.FORCE_KILL, device)
             }
         }
 
         avsbClearData.addActionListener {
-            executeAction { _ ->
-                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.CLEAR_DATA)
+            executeAction { device ->
+                (adbController as AVSBAdbController).processCommand(ProcessCommand.Command.CLEAR_DATA, device)
             }
         }
 

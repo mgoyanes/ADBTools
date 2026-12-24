@@ -1,6 +1,5 @@
 package com.mgm.adbtools.avsb
 
-import ProcessCommand
 import com.android.ddmlib.IDevice
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +19,6 @@ class ProxyCommand {
         const val OPEN_PROXY_SETTINGS_COMMAND = "am start -a android.settings.SETTINGS -n com.android.tv.settings/.connectivity.EditProxySettingsActivity"
         const val OPEN_NETWORK_SETTINGS_COMMAND = "am start -n com.android.tv.settings/.connectivity.NetworkActivity"
         const val FORCE_KILL_SETTINGS = "am force-stop com.android.tv.settings"
-        const val DELETE = "adb shell input keyevent ${KeyEventCommand.DELETE}"
         const val CONNECTION_INFO_COMMAND = "dumpsys connectivity | grep \"type:\""
         private val CONNECTION_REGEX = Regex("""type:\s*(\w+)\[\],\s*state:\s*([\w/]+)""")
     }
@@ -157,7 +155,7 @@ class ProxyCommand {
         val keyEventCommand = KeyEventCommand()
 
         repeat(20) {
-            ProcessCommand().execute(DELETE, "Clear Contents", project, 200.toLong())
+            keyEventCommand.execute(KeyEventCommand.DELETE, project, device)
         }
 
         InputOnDeviceCommand().execute(hostname, project, device)
@@ -165,7 +163,7 @@ class ProxyCommand {
         keyEventCommand.execute(KeyEventCommand.DONE, project, device)
 
         repeat(10) {
-            ProcessCommand().execute(DELETE, "Clear Contents", project, 200.toLong())
+            keyEventCommand.execute(KeyEventCommand.DELETE, project, device)
         }
 
         InputOnDeviceCommand().execute(port, project, device)

@@ -323,6 +323,10 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
         }
     }
 
+    override fun uninstallAVSBApp(device: IDevice) {
+        uninstallPackage(AVSB_PACKAGE, device)
+    }
+
     private fun uninstallPackage(applicationID: String, device: IDevice) {
         object : Task.Backgroundable(project, "Uninstalling $applicationID", false) {
             override fun run(indicator: ProgressIndicator) {
@@ -525,11 +529,22 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
         }
     }
 
-    override fun processCommand(command: ProcessCommand.Command) {
-        execute {
-            val result = ProcessCommand().execute(command, project)
-            if (result != EMPTY) showSuccess(result)
-        }
+    override fun processCommand(command: ProcessCommand.Command, device: IDevice) {
+        object : Task.Backgroundable(project, "Running AVSB command", false) {
+            private lateinit var result: String
+
+            override fun run(indicator: ProgressIndicator) {
+                result = ProcessCommand().execute(command, project, device)
+            }
+
+            override fun onSuccess() {
+                showSuccess(result)
+            }
+
+            override fun onThrowable(error: Throwable) {
+                showError(error.localizedMessage ?: error.javaClass.simpleName)
+            }
+        }.queue()
     }
 
     override fun openAVSBAppSettings(device: IDevice) {
