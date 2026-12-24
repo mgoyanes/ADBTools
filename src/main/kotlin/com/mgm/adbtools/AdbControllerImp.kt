@@ -167,6 +167,7 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
                 indicator.isIndeterminate = true
 
                 val activitiesClass: List<BackStackData> = GetBackStackCommand().execute(Any(), project, device)
+                check(activitiesClass.isNotEmpty()) { "No activity back stack found on the selected device" }
 
                 val entries = activitiesClass.flatMap { backStackData ->
                     val headerEntry = FragmentPopupEntry(
@@ -198,6 +199,10 @@ class AdbControllerImp(private val project: Project, private var debugBridge: An
                 ApplicationManager.getApplication().invokeLater {
                     showFragmentPopup(entries, title = "Activities")
                 }
+            }
+
+            override fun onThrowable(error: Throwable) {
+                showError(error.localizedMessage ?: error.javaClass.simpleName)
             }
         }.queue()
     }

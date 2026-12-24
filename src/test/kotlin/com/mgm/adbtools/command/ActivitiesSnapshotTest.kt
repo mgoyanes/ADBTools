@@ -13,6 +13,44 @@ import org.junit.Test
 class ActivitiesSnapshotTest {
 
     @Test
+    fun `Android 10 task records use the resumed record to identify the current activity`() {
+        val dump = """
+            * TaskRecord{738c31f #89 I=com.example.launcher/.MainActivity U=0 StackId=0 sz=1}
+              * Hist #0: ActivityRecord{db1fd1a u0 com.example.launcher/.MainActivity t89}
+                app=ProcessRecord{abc123 9639:com.example.launcher/u0a22}
+            * TaskRecord{7189e79 #96 A=com.example.app U=0 StackId=22 sz=2}
+              * Hist #1: ActivityRecord{25a8434 u0 com.example.app/.DetailActivity t96}
+              * Hist #0: ActivityRecord{c6a84d1 u0 com.example.app/.MainActivity t96}
+            ResumedActivity:ActivityRecord{db1fd1a u0 com.example.launcher/.MainActivity t89}
+        """.trimIndent()
+
+        val entries = ActivitiesSnapshot.parse(dump)
+
+        assertEquals(listOf("com.example.launcher.MainActivity", "com.example.app.DetailActivity", "com.example.app.MainActivity"),
+            entries.map { it.activity })
+        assertEquals(listOf(0, 1, 0), entries.map { it.histPosition })
+        assertEquals(listOf(true, false, false), entries.map { it.isCurrent })
+        assertEquals(listOf(true, false, false), entries.map { it.hasLiveProcess })
+    }
+
+    @Test
+    fun `history captures work profile and nested activity names`() {
+        val dump = """
+            * Task{7249230 #932 type=standard A=1010022:com.example.app U=10 visible=true mode=fullscreen sz=1}
+              topResumedActivity=ActivityRecord{80175987 u10 com.example.app/.Outer${'$'}InnerActivity t932}
+              * Hist  #0: ActivityRecord{80175987 u10 com.example.app/.Outer${'$'}InnerActivity t932}
+                app=ProcessRecord{abc123 9639:com.example.app/u10a22}
+        """.trimIndent()
+
+        val entry = ActivitiesSnapshot.parse(dump).single()
+
+        assertEquals("com.example.app", entry.appPackage)
+        assertEquals("com.example.app.Outer\$InnerActivity", entry.activity)
+        assertTrue(entry.isCurrent)
+        assertTrue(entry.hasLiveProcess)
+    }
+
+    @Test
     fun `small input - single visible task with a live process`() {
         val dump = """
             |  * Task{1fe28da #149 type=standard A=10022:com.example.testcode U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
