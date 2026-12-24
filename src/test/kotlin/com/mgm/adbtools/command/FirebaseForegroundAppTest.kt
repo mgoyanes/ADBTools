@@ -7,6 +7,13 @@ import org.junit.Test
 class FirebaseForegroundAppTest {
 
     @Test
+    fun `reads the Android 10 resumed activity marker`() {
+        val output = "ResumedActivity:ActivityRecord{67a278e u0 com.example.phone/.MainActivity t90}"
+
+        assertEquals(FirebaseCommand.ForegroundApp("com.example.phone", 0), FirebaseCommand.parseForegroundApp(output))
+    }
+
+    @Test
     fun `reads the installed variant from the Samsung activity record`() {
         val output = "mResumedActivity: ActivityRecord{67a278e u0 wit.sire.mSeller.debug/wit.sire.mSeller.ui.MainActivity t90}"
 
@@ -17,7 +24,7 @@ class FirebaseForegroundAppTest {
     fun `prefers the top resumed app across profiles and retains digits and underscores`() {
         val output = """
             mResumedActivity: ActivityRecord{123 u0 com.example.phone/.MainActivity t1}
-            topResumedActivity: ActivityRecord{456 u10 com.example.app_v2/.MainActivity t2}
+            topResumedActivity=ActivityRecord{456 u10 com.example.app_v2/.MainActivity t2}
         """.trimIndent()
 
         assertEquals(FirebaseCommand.ForegroundApp("com.example.app_v2", 10), FirebaseCommand.parseForegroundApp(output))

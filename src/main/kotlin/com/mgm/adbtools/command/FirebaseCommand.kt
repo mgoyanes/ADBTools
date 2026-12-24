@@ -2,6 +2,8 @@ package com.mgm.adbtools.command
 
 import com.android.ddmlib.IDevice
 import com.mgm.adbtools.DUMPSYS_ACTIVITY
+import com.mgm.adbtools.RESUMED_ACTIVITY_FILTER
+import com.mgm.adbtools.RESUMED_ACTIVITY_LABEL
 import com.mgm.adbtools.ShellOutputReceiver
 import com.mgm.adbtools.executeShellCommandWithTimeout
 
@@ -11,13 +13,13 @@ object FirebaseCommand {
     private val packageName = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
 
     private val resumedActivity = Regex(
-        """\b(topResumedActivity|mResumedActivity):\s*ActivityRecord\{[^\s]+\s+u([0-9]+)\s+([^/\s]+)/"""
+        """\b($RESUMED_ACTIVITY_LABEL)[:=]\s*ActivityRecord\{[^\s]+\s+u([0-9]+)\s+([^/\s]+)/"""
     )
 
     data class ForegroundApp(val packageName: String, val userId: Int)
 
     fun getForegroundApp(device: IDevice): ForegroundApp? =
-        parseForegroundApp(shell(device, "$DUMPSYS_ACTIVITY activities | grep -E 'topResumedActivity|mResumedActivity'"))
+        parseForegroundApp(shell(device, "$DUMPSYS_ACTIVITY activities | grep -E '$RESUMED_ACTIVITY_FILTER'"))
 
     internal fun parseForegroundApp(output: String): ForegroundApp? {
         val activities = resumedActivity.findAll(output).toList()
